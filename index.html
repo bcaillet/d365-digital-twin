@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dynamics 365 ERP Control Tower</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Static polylines - no ant-path needed -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: #0a1628; color: #e8f0fe; overflow: hidden; }
+        .header {
+            background: linear-gradient(135deg, #0a1628 0%, #112240 100%);
+            border-bottom: 2px solid #4fc3f7;
+            padding: 12px 28px;
+            display: flex; align-items: center; justify-content: space-between;
+            box-shadow: 0 2px 16px rgba(0,0,0,.4); z-index: 100; position: relative;
+        }
+        .header h1 { font-size: 20px; font-weight: 600; color: #ffffff; }
+        .header h1 span { color: #4fc3f7; }
+        .header .sub { font-size: 11px; color: #90caf9; margin-top: 2px; }
+        .twin-badge { display: flex; gap: 6px; align-items: center; }
+        .layer-pill {
+            padding: 4px 12px; border-radius: 14px; font-size: 10px; font-weight: 700;
+            text-transform: uppercase; letter-spacing: .6px; cursor: pointer; transition: all .2s;
+            border: 1px solid transparent;
+        }
+        .layer-pill.active { opacity: 1; }
+        .layer-pill:not(.active) { opacity: .4; }
+        .layer-pill.entities { background: rgba(79,195,247,.15); color: #4fc3f7; border-color: #4fc3f744; }
+        .layer-pill.vendors { background: rgba(255,255,255,.12); color: #ffffff; border-color: #ffffff44; }
+        .layer-pill.customers { background: rgba(79,195,247,.1); color: #81d4fa; border-color: #81d4fa44; }
+        .layer-pill.flows { background: rgba(144,202,249,.12); color: #90caf9; border-color: #90caf944; }
+
+        .flow-bar {
+            background: #0d1f3c; border-bottom: 1px solid #1e3a5f;
+            padding: 8px 28px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+        }
+        .flow-bar label { font-size: 10px; font-weight: 700; color: #90caf9; text-transform: uppercase; letter-spacing: .7px; }
+        .flow-btn {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 4px 12px; border-radius: 14px; font-size: 11px; font-weight: 600;
+            cursor: pointer; border: 1px solid #1e3a5f; background: rgba(255,255,255,.06);
+            color: #90caf9; transition: all .2s; user-select: none;
+        }
+        .flow-btn:hover { border-color: #484f58; color: #c9d1d9; }
+        .flow-btn.active { border-color: var(--clr); color: var(--clr); background: rgba(255,255,255,.08); }
+        .flow-btn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--clr); opacity: .3; transition: .2s; }
+        .flow-btn.active .dot { opacity: 1; box-shadow: 0 0 6px var(--clr); }
+
+        .kpi-strip {
+            background: linear-gradient(135deg, #0a1628, #112240);
+            padding: 8px 28px; display: flex; gap: 10px; flex-wrap: wrap;
+            border-bottom: 1px solid #1e3a5f;
+        }
+        .kpi-card {
+            flex: 1; min-width: 100px; text-align: center;
+            padding: 6px 8px; background: rgba(255,255,255,.06);
+            border-radius: 8px; border: 1px solid #1e3a5f;
+        }
+        .kpi-value { font-size: 16px; font-weight: 700; }
+        .kpi-label { font-size: 8px; color: #90caf9; text-transform: uppercase; letter-spacing: .5px; margin-top: 1px; }
+
+        .main { display: flex; height: calc(100vh - 150px); }
+        #map { flex: 1; background: #0a1628; }
+
+        .panel {
+            width: 380px; background: #0a1628; border-left: 1px solid #1e3a5f;
+            display: flex; flex-direction: column; overflow: hidden;
+        }
+        .panel-tabs { display: flex; border-bottom: 1px solid #1e3a5f; }
+        .panel-tab {
+            flex: 1; padding: 10px 8px; text-align: center; cursor: pointer;
+            font-size: 11px; font-weight: 600; color: #90caf9;
+            border-bottom: 2px solid transparent; transition: all .2s;
+        }
+        .panel-tab:hover { color: #ffffff; }
+        .panel-tab.active { color: #4fc3f7; border-bottom-color: #4fc3f7; }
+        .panel-content { flex: 1; overflow-y: auto; padding: 12px 14px; }
+        .panel-content::-webkit-scrollbar { width: 5px; }
+        .panel-content::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 3px; }
+        .panel-section { display: none; }
+        .panel-section.active { display: block; }
+
+        .entity-card {
+            padding: 10px 12px; border-bottom: 1px solid #1e3a5f;
+            cursor: pointer; transition: background .15s;
+        }
+        .entity-card:hover { background: #112240; }
+        .entity-card .name { font-size: 12px; font-weight: 600; color: #ffffff; margin-bottom: 2px; }
+        .entity-card .meta { font-size: 10px; color: #90caf9; display: flex; align-items: center; gap: 5px; }
+        .type-tag {
+            font-size: 8px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: .5px; padding: 2px 6px; border-radius: 3px;
+        }
+
+        .process-card {
+            background: rgba(255,255,255,.05); border: 1px solid #1e3a5f;
+            border-radius: 8px; padding: 12px; margin-bottom: 10px;
+        }
+        .process-card h4 { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+        .process-card .desc { font-size: 11px; color: #90caf9; line-height: 1.4; }
+        .process-card .stats { display: flex; gap: 12px; margin-top: 8px; }
+        .process-card .stat { text-align: center; }
+        .process-card .stat-val { font-size: 14px; font-weight: 700; }
+        .process-card .stat-lbl { font-size: 9px; color: #90caf9; text-transform: uppercase; }
+
+        .chart-container { background: rgba(255,255,255,.04); border-radius: 8px; padding: 10px; margin-bottom: 12px; border: 1px solid #1e3a5f; }
+        .chart-title { font-size: 11px; font-weight: 700; color: #ffffff; margin-bottom: 8px; }
+
+        .disruption-card {
+            background: rgba(255,255,255,.04); border: 1px solid #1e3a5f; border-radius: 8px;
+            padding: 10px 12px; margin-bottom: 8px; border-left: 3px solid var(--severity-clr, #90caf9);
+            transition: background .15s, transform .15s;
+        }
+        .disruption-card:hover { background: rgba(255,255,255,.08); transform: translateX(2px); }
+        .disruption-card .d-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+        .disruption-card .d-title { font-size: 11px; font-weight: 700; color: #ffffff; }
+        .disruption-card .d-badge {
+            font-size: 8px; font-weight: 700; padding: 2px 6px; border-radius: 3px;
+            text-transform: uppercase; letter-spacing: .4px;
+        }
+        .disruption-card .d-desc { font-size: 10px; color: #90caf9; line-height: 1.4; margin-bottom: 6px; }
+        .disruption-card .d-meta { display: flex; gap: 10px; flex-wrap: wrap; }
+        .disruption-card .d-tag {
+            font-size: 9px; padding: 2px 6px; border-radius: 3px;
+            background: rgba(255,255,255,.06); color: #e8f0fe;
+        }
+        .disruption-card .d-tag.impact { background: rgba(244,67,54,.12); color: #ef5350; }
+        .disruption-card .d-tag.reco { background: rgba(76,175,80,.12); color: #66bb6a; }
+        .disruption-card .d-tag.flow { background: rgba(79,195,247,.12); color: #4fc3f7; }
+
+        .map-legend {
+            position: absolute; bottom: 30px; left: 14px; z-index: 1000;
+            background: rgba(10,22,40,.96); backdrop-filter: blur(12px);
+            border-radius: 10px; padding: 0; font-size: 10px;
+            box-shadow: 0 4px 20px rgba(0,0,0,.5); border: 1px solid #1e3a5f;
+            max-height: calc(100vh - 200px); overflow-y: auto; width: 220px;
+        }
+        .map-legend::-webkit-scrollbar { width: 4px; }
+        .map-legend::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 2px; }
+        .legend-header { padding: 10px 14px; border-bottom: 1px solid #1e3a5f; position: sticky; top: 0; background: rgba(10,22,40,.98); z-index: 2; }
+        .legend-header h4 { font-size: 11px; font-weight: 700; color: #ffffff; margin: 0; }
+        .legend-section { border-bottom: 1px solid #1e3a5f22; }
+        .legend-section:last-child { border-bottom: none; }
+        .legend-section-title {
+            display: flex; align-items: center; justify-content: space-between; padding: 8px 14px;
+            font-size: 10px; font-weight: 700; color: #90caf9; text-transform: uppercase; letter-spacing: .5px;
+            cursor: pointer; user-select: none; transition: background .15s;
+        }
+        .legend-section-title:hover { background: rgba(79,195,247,.06); }
+        .legend-section-title .arrow { transition: transform .2s; font-size: 8px; }
+        .legend-section-title.collapsed .arrow { transform: rotate(-90deg); }
+        .legend-section-body { padding: 4px 14px 8px; }
+        .legend-section-title.collapsed + .legend-section-body { display: none; }
+        .legend-filter {
+            display: flex; align-items: center; gap: 6px; margin-bottom: 4px; cursor: pointer; color: #e8f0fe; font-size: 10px;
+            padding: 2px 0; transition: opacity .15s;
+        }
+        .legend-filter:hover { color: #ffffff; }
+        .legend-filter.dimmed { opacity: .35; }
+        .legend-filter input[type="checkbox"] {
+            appearance: none; width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid #4fc3f7;
+            background: transparent; cursor: pointer; flex-shrink: 0; position: relative;
+        }
+        .legend-filter input[type="checkbox"]:checked { background: #4fc3f7; }
+        .legend-filter input[type="checkbox"]:checked::after {
+            content: '✓'; position: absolute; top: -1px; left: 1.5px; font-size: 9px; color: #0a1628; font-weight: 700;
+        }
+        .legend-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2); flex-shrink: 0; }
+        .legend-line { width: 20px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+
+        @keyframes pulse { 0%,100% { box-shadow: 0 0 4px var(--glow); } 50% { box-shadow: 0 0 16px var(--glow), 0 0 32px var(--glow); } }
+        .pulse-marker { animation: pulse 2s infinite; }
+
+        .leaflet-popup-content-wrapper { background: #0d1f3c !important; border: 1px solid #1e3a5f !important; border-radius: 10px !important; color: #e8f0fe !important; box-shadow: 0 8px 32px rgba(0,0,0,.5) !important; }
+        .leaflet-popup-tip { background: #0d1f3c !important; }
+        .popup-title { font-size: 13px; font-weight: 700; color: #ffffff; margin-bottom: 4px; }
+        .popup-row { font-size: 11px; color: #90caf9; line-height: 1.5; }
+        .popup-row strong { color: #ffffff; }
+        .leaflet-container { background: #0a1628; }
+
+        .ticker-bar {
+            position: fixed; bottom: 0; left: 0; right: 0; z-index: 1500;
+            background: linear-gradient(135deg, #0a1628ee, #112240ee);
+            backdrop-filter: blur(8px); border-top: 1px solid #1e3a5f;
+            height: 30px; overflow: hidden; display: flex; align-items: center;
+        }
+        .ticker-label {
+            background: linear-gradient(135deg, #1565c0, #0d47a1); color: #fff;
+            font-size: 8px; font-weight: 700; padding: 0 12px;
+            height: 100%; display: flex; align-items: center; gap: 4px;
+            text-transform: uppercase; letter-spacing: .8px; white-space: nowrap;
+            z-index: 1; flex-shrink: 0;
+        }
+        .ticker-label .live-dot {
+            width: 6px; height: 6px; border-radius: 50%; background: #3fb950;
+            animation: livePulse 1.5s ease-in-out infinite;
+        }
+        @keyframes livePulse { 0%,100%{ opacity:1; } 50%{ opacity:.3; } }
+        .ticker-track { flex: 1; overflow: hidden; position: relative; }
+        .ticker-content {
+            display: flex; white-space: nowrap;
+            animation: tickerScroll 60s linear infinite;
+        }
+        .ticker-item {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 0 24px; font-size: 11px; color: #e8f0fe;
+            border-right: 1px solid #1e3a5f44; flex-shrink: 0;
+        }
+        .ticker-type {
+            font-size: 7px; font-weight: 700; padding: 1px 5px;
+            border-radius: 3px; text-transform: uppercase; letter-spacing: .3px;
+        }
+        .ticker-time { color: #90caf9; font-size: 9px; }
+        @keyframes tickerScroll { 0%{ transform:translateX(0); } 100%{ transform:translateX(-50%); } }
+
+        @media (max-width: 900px) {
+            .main { flex-direction: column; }
+            .panel { width: 100%; height: 280px; border-left: none; border-top: 1px solid #1e3a5f; }
+            #map { min-height: 350px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <div>
+        <h1>&#127760; Dynamics 365 <span>ERP</span> Control Tower</h1>
+        <div class="sub">Golden ERP Data &middot; USMF Instance &middot; Live Topology &middot; June 11, 2026</div>
+    </div>
+    <div class="twin-badge">
+        <span class="layer-pill entities active" onclick="toggleLayer('entities')">Legal Entities</span>
+        <span class="layer-pill vendors active" onclick="toggleLayer('vendors')">Vendors</span>
+        <span class="layer-pill customers active" onclick="toggleLayer('customers')">Customers</span>
+        <span class="layer-pill flows active" onclick="toggleLayer('flows')">Supply Flows</span>
+    </div>
+    <div style="color:#fff;font-size:0.95rem;opacity:0.85;white-space:nowrap;">Bertrand Caillet</div>
+</div>
+
+<div class="flow-bar">
+    <label>Process Flows:</label>
+    <button class="flow-btn active" data-flow="p2p" style="--clr:#4fc3f7" onclick="toggleFlow(this)"><span class="dot"></span>Procure-to-Pay</button>
+    <button class="flow-btn active" data-flow="o2c" style="--clr:#ffffff" onclick="toggleFlow(this)"><span class="dot"></span>Order-to-Cash</button>
+    <button class="flow-btn active" data-flow="transfer" style="--clr:#ffb74d" onclick="toggleFlow(this)"><span class="dot"></span>Site Transfers</button>
+    <button class="flow-btn active" data-flow="ic" style="--clr:#90caf9" onclick="toggleFlow(this)"><span class="dot"></span>Intercompany</button>
+    <button class="flow-btn active" data-flow="bank" style="--clr:#b3e5fc" onclick="toggleFlow(this)"><span class="dot"></span>Bank & Treasury</button>
+</div>
+
+<div class="kpi-strip">
+    <div class="kpi-card"><div class="kpi-value" style="color:#4fc3f7">22</div><div class="kpi-label">Legal Entities</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#ffffff">31</div><div class="kpi-label">Active Vendors</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#81d4fa">40</div><div class="kpi-label">Customers</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#b3e5fc">14</div><div class="kpi-label">Sites (6 US + 8 Int'l)</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#ffb74d">16</div><div class="kpi-label">Func. Locations</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#ffffff">11</div><div class="kpi-label">Warehouses (Int'l)</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#4fc3f7">$8.5M</div><div class="kpi-label">Vendor Spend</div></div>
+    <div class="kpi-card"><div class="kpi-value" style="color:#81d4fa">35</div><div class="kpi-label">Countries</div></div>
+</div>
+
+<div class="main">
+    <div id="map"></div>
+    <div class="panel">
+        <div class="panel-tabs">
+            <div class="panel-tab active" onclick="showPanel('topology')">Topology</div>
+            <div class="panel-tab" onclick="showPanel('finance')">Finance</div>
+            <div class="panel-tab" onclick="showPanel('supply')">Supply Chain</div>
+            <div class="panel-tab" onclick="showPanel('simulate')" style="color:#ef5350">⚠ Simulate</div>
+        </div>
+        <div class="panel-content">
+            <div class="panel-section active" id="sec-topology">
+                <div class="process-card">
+                    <h4 style="color:#58a6ff">&#127970; USMF — Contoso Entertainment USA</h4>
+                    <div class="desc">HQ: Redmond, WA · 6 Sites · 30 Warehouses · Primary Operating Entity</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#58a6ff">6</div><div class="stat-lbl">Sites</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#58a6ff">30</div><div class="stat-lbl">Warehouses</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#58a6ff">USD</div><div class="stat-lbl">Currency</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#3fb950">&#127758; Global Entity Network</h4>
+                    <div class="desc">DEMF (Germany) · JPMF (Japan) · CNMF (China) · INMF (India) · BRMF (Brazil) · MXMF (Mexico) · MYMF (Malaysia) · THMF (Thailand) · SAMF (Saudi Arabia)</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#3fb950">22</div><div class="stat-lbl">Entities</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3fb950">12</div><div class="stat-lbl">Countries</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3fb950">7</div><div class="stat-lbl">Currencies</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#fb923c">&#128230; USMF Site Network</h4>
+                    <div class="desc">Site 1: Home Speakers (Galvin) · Site 2: Distribution (Tacoma) · Site 3: Home Foam (New Brunswick) · Site 4: Auto Systems (Dallas) · Site 5: Mini Speakers (Issaquah) · Site 6: Mini Distribution (Redmond)</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#fb923c">6</div><div class="stat-lbl">Sites</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#fb923c">30</div><div class="stat-lbl">Warehouses</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#fb923c">5</div><div class="stat-lbl">States</div></div>
+                    </div>
+                </div>
+                <div id="entityList" style="margin-top:12px"></div>
+            </div>
+
+            <div class="panel-section" id="sec-finance">
+                <div class="process-card">
+                    <h4 style="color:#d8b4fe">&#127974; Banking & Treasury</h4>
+                    <div class="desc">3 Bank Accounts · JPMorgan Chase (CHASUS33) · Deutsche Bank (DEUTDEFF)</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#d8b4fe">USMF OPER</div><div class="stat-lbl">Operating USD</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#d8b4fe">USMF EUR</div><div class="stat-lbl">FX EUR</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#d8b4fe">PAYRL</div><div class="stat-lbl">Payroll</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#2ecc71">&#128176; Vendor Payments (May-Jun 2026)</h4>
+                    <div class="desc">Journal 25153: $2.95M (Jun) · Journal 25154: $2.42M (May) · All posted to USMF OPER</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">35</div><div class="stat-lbl">Vouchers</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">$5.37M</div><div class="stat-lbl">Total Paid</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">10</div><div class="stat-lbl">Vendors</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#3498db">&#128178; Customer Collections (May-Jun 2026)</h4>
+                    <div class="desc">Journal 25151: $1.4M (Jun) · Journal 25152: $1.4M (May) · Partial payments & full settlements</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#3498db">39</div><div class="stat-lbl">Vouchers</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3498db">$2.8M</div><div class="stat-lbl">Collected</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3498db">20</div><div class="stat-lbl">Customers</div></div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-title">Vendor Payment Distribution by Country</div>
+                    <canvas id="vendorChart" height="200"></canvas>
+                </div>
+            </div>
+
+            <div class="panel-section" id="sec-supply">
+                <div class="process-card">
+                    <h4 style="color:#2ecc71">&#128230; Procure-to-Pay Routes</h4>
+                    <div class="desc">10 active vendor supply routes spanning 6 countries. Key corridors: DE→US, JP→US, CN→US, CA→US</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">10</div><div class="stat-lbl">Routes</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">$5.37M</div><div class="stat-lbl">Monthly Spend</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#2ecc71">6</div><div class="stat-lbl">Countries</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#3498db">&#128176; Order-to-Cash Corridors</h4>
+                    <div class="desc">43 customers across US domestic + international (France, Belgium, Germany). Key segments: Industrial, Tech, Healthcare, Government</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#3498db">43</div><div class="stat-lbl">Customers</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3498db">8</div><div class="stat-lbl">Segments</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#3498db">$2.8M</div><div class="stat-lbl">Collections</div></div>
+                    </div>
+                </div>
+                <div class="process-card">
+                    <h4 style="color:#e67e22">&#128259; Intercompany Network</h4>
+                    <div class="desc">USMF ↔ DEMF (EU operations) · USMF ↔ JPMF (Asia Pacific) · USMF ↔ CNMF (China manufacturing) · USMF ↔ MXMF (LatAm)</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#e67e22">8</div><div class="stat-lbl">IC Routes</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#e67e22">4</div><div class="stat-lbl">Regions</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#e67e22">EUR/JPY/CNY</div><div class="stat-lbl">FX Pairs</div></div>
+                    </div>
+                </div>
+                <div class="chart-container">
+                    <div class="chart-title">Supply Chain Flow Volume by Corridor</div>
+                    <canvas id="supplyChart" height="200"></canvas>
+                </div>
+            </div>
+
+            <div class="panel-section" id="sec-simulate">
+                <div class="process-card" style="border-color:#ef5350;background:rgba(244,67,54,.06)">
+                    <h4 style="color:#ef5350">&#9888;&#65039; Supply Chain Disruption Monitor</h4>
+                    <div class="desc">Real-time risk events impacting USMF global supply network. Last scan: Jun 11, 2026 16:45 UTC</div>
+                    <div class="stats">
+                        <div class="stat"><div class="stat-val" style="color:#ef5350">12</div><div class="stat-lbl">Active Alerts</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#ffb74d">$4.2M</div><div class="stat-lbl">Est. Exposure</div></div>
+                        <div class="stat"><div class="stat-val" style="color:#66bb6a">7</div><div class="stat-lbl">Mitigations</div></div>
+                    </div>
+                </div>
+                <div id="disruptionList"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Ticker -->
+<div class="ticker-bar">
+    <div class="ticker-label"><span class="live-dot"></span> LIVE ERP</div>
+    <div class="ticker-track">
+        <div class="ticker-content" id="tickerContent"></div>
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// GOLDEN ERP DATA — FROM D365 F&O USMF INSTANCE
+// ═══════════════════════════════════════════════════════
+
+const legalEntities = [
+    { id: 'USMF', name: 'Contoso Entertainment System USA', city: 'Redmond', country: 'USA', lat: 47.674, lng: -122.121, type: 'hq' },
+    { id: 'DEMF', name: 'Contoso Entertainment System Germany', city: 'Berlin', country: 'DEU', lat: 52.520, lng: 13.405, type: 'entity' },
+    { id: 'JPMF', name: 'Contoso Entertainment Japan', city: 'Tokyo', country: 'JPN', lat: 35.682, lng: 139.759, type: 'entity' },
+    { id: 'CNMF', name: 'Contoso Entertainment China', city: 'Beijing', country: 'CHN', lat: 39.904, lng: 116.407, type: 'entity' },
+    { id: 'INMF', name: 'Contoso Entertainment System India', city: 'Bangalore', country: 'IND', lat: 12.972, lng: 77.594, type: 'entity' },
+    { id: 'BRMF', name: 'Contoso Entertainment System Brazil', city: 'São Paulo', country: 'BRA', lat: -23.550, lng: -46.633, type: 'entity' },
+    { id: 'MXMF', name: 'Contoso Entertainment System Mexico', city: 'Ciudad de Mexico', country: 'MEX', lat: 19.432, lng: -99.133, type: 'entity' },
+    { id: 'MYMF', name: 'Contoso Entertainment System Malaysia', city: 'Kuala Lumpur', country: 'MYS', lat: 3.139, lng: 101.687, type: 'entity' },
+    { id: 'THMF', name: 'Contoso Entertainment System Thailand', city: 'Bangkok', country: 'THA', lat: 13.756, lng: 100.502, type: 'entity' },
+    { id: 'SAMF', name: 'Contoso Entertainment System Saudi Arabia', city: 'Riyadh', country: 'SAU', lat: 24.713, lng: 46.675, type: 'entity' },
+    { id: 'GBSI', name: 'Contoso Consulting GB', city: 'Birmingham', country: 'GBR', lat: 52.486, lng: -1.890, type: 'entity' },
+    { id: 'FRSI', name: 'Contoso Consulting FR', city: 'Paris', country: 'FRA', lat: 48.857, lng: 2.352, type: 'entity' },
+    { id: 'ITCO', name: 'Contoso Italy', city: 'Roma', country: 'ITA', lat: 41.902, lng: 12.496, type: 'entity' },
+    { id: 'USPM', name: 'Contoso Robotics USA', city: 'Bellevue', country: 'USA', lat: 47.614, lng: -122.192, type: 'subsidiary' },
+    { id: 'GBPM', name: 'Contoso Robotics UK', city: 'London', country: 'GBR', lat: 51.507, lng: -0.128, type: 'subsidiary' },
+    { id: 'THPM', name: 'Contoso Robotics Thailand', city: 'Bangkok', country: 'THA', lat: 13.736, lng: 100.522, type: 'subsidiary' },
+];
+
+const vendors = [
+    { id: '1001', name: 'Acme Office Supplies', city: 'Houston', country: 'USA', lat: 29.760, lng: -95.370, spend: 17700 },
+    { id: '1002', name: 'Lande Packaging Supplies', city: 'Chicago', country: 'USA', lat: 41.878, lng: -87.630, spend: 24150 },
+    { id: '1003', name: 'Ade Supply Company', city: 'Atlanta', country: 'USA', lat: 33.749, lng: -84.388, spend: 135000 },
+    { id: 'CA-001', name: 'Pacific Coast Materials Inc', city: 'Vancouver', country: 'CAN', lat: 49.283, lng: -123.121, spend: 687000 },
+    { id: 'DE-001', name: 'Rheinmetall Precision Parts GmbH', city: 'Düsseldorf', country: 'DEU', lat: 51.228, lng: 6.774, spend: 2055000 },
+    { id: 'GB-001', name: 'Thames Engineering Solutions Ltd', city: 'London', country: 'GBR', lat: 51.508, lng: -0.076, spend: 501000 },
+    { id: 'JP-001', name: 'Contoso Chemicals Japan', city: 'Yokohama', country: 'JPN', lat: 35.444, lng: 139.638, spend: 170000 },
+    { id: 'JP-002', name: 'Yamato Industrial Supply Co Ltd', city: 'Osaka', country: 'JPN', lat: 34.694, lng: 135.502, spend: 718000 },
+    { id: 'MX-001', name: 'Materiales Industriales del Norte SA', city: 'Monterrey', country: 'MEX', lat: 25.687, lng: -100.316, spend: 236000 },
+    { id: 'CN-001', name: 'Contoso Asia', city: 'Beijing', country: 'CHN', lat: 39.914, lng: 116.397, spend: 880000 },
+    // Africa
+    { id: 'ZA-100', name: 'Anglo American Mining', city: 'Johannesburg', country: 'ZAF', lat: -26.205, lng: 28.050, spend: 162500 },
+    { id: 'MA-100', name: 'OCP Group Morocco', city: 'Casablanca', country: 'MAR', lat: 33.573, lng: -7.589, spend: 44600 },
+    { id: 'GH-100', name: 'Ghana Gold Mining Corp', city: 'Accra', country: 'GHA', lat: 5.603, lng: -0.187, spend: 60000 },
+    { id: 'TZ-100', name: 'Tanzania Minerals Ltd', city: 'Dar es Salaam', country: 'TZA', lat: -6.792, lng: 39.208, spend: 88200 },
+    // LATAM
+    { id: 'BR-100', name: 'Vale S.A. Brazil', city: 'Rio de Janeiro', country: 'BRA', lat: -22.907, lng: -43.173, spend: 225000 },
+    { id: 'AR-100', name: 'Tenaris Argentina', city: 'Buenos Aires', country: 'ARG', lat: -34.604, lng: -58.382, spend: 156000 },
+    { id: 'CO-100', name: 'Cementos Argos Colombia', city: 'Medellín', country: 'COL', lat: 6.251, lng: -75.564, spend: 44800 },
+    { id: 'CL-100', name: 'SQM Lithium Chile', city: 'Santiago', country: 'CHL', lat: -33.449, lng: -70.669, spend: 245000 },
+    // Australia
+    { id: 'AU-100', name: 'Fortescue Metals Australia', city: 'Perth', country: 'AUS', lat: -31.951, lng: 115.861, spend: 217500 },
+    { id: 'AU-101', name: 'Pilbara Resources Pty', city: 'Melbourne', country: 'AUS', lat: -37.814, lng: 144.963, spend: 31600 },
+    // Russia
+    { id: 'RU-100', name: 'Norilsk Nickel', city: 'Moscow', country: 'RUS', lat: 55.756, lng: 37.617, spend: 300000 },
+    { id: 'RU-101', name: 'Severstal Steel', city: 'Cherepovets', country: 'RUS', lat: 59.133, lng: 37.911, spend: 75000 },
+    // Nordics
+    { id: 'SE-100', name: 'SKF Bearings Sweden', city: 'Gothenburg', country: 'SWE', lat: 57.709, lng: 11.975, spend: 75000 },
+    { id: 'NO-100', name: 'Norsk Hydro ASA', city: 'Oslo', country: 'NOR', lat: 59.914, lng: 10.752, spend: 300000 },
+    { id: 'FI-100', name: 'Outokumpu Stainless Oy', city: 'Helsinki', country: 'FIN', lat: 60.170, lng: 24.938, spend: 72000 },
+    // Morocco
+    { id: 'MA-101', name: 'Managem Mining Group', city: 'Marrakech', country: 'MAR', lat: 31.630, lng: -8.009, spend: 33000 },
+    // Middle East
+    { id: 'AE-100', name: 'Emirates Steel Industries', city: 'Abu Dhabi', country: 'ARE', lat: 24.453, lng: 54.377, spend: 225000 },
+    { id: 'SA-100', name: 'SABIC Petrochemicals', city: 'Riyadh', country: 'SAU', lat: 24.713, lng: 46.675, spend: 60000 },
+    // Asia-Pacific
+    { id: 'ID-100', name: 'PT Aneka Tambang Indonesia', city: 'Jakarta', country: 'IDN', lat: -6.175, lng: 106.845, spend: 62500 },
+    { id: 'TW-100', name: 'TSMC Semiconductor Taiwan', city: 'Hsinchu', country: 'TWN', lat: 24.804, lng: 120.968, spend: 450000 },
+    // Canada
+    { id: 'CA-100', name: 'Teck Resources Canada', city: 'Vancouver', country: 'CAN', lat: 49.283, lng: -123.121, spend: 187500 },
+];
+
+const sites = [
+    { id: '1', name: 'Home Speakers Production', city: 'Galvin', state: 'WA', lat: 46.591, lng: -122.325 },
+    { id: '2', name: 'Distribution', city: 'Tacoma', state: 'WA', lat: 47.253, lng: -122.444 },
+    { id: '3', name: 'Home Foam Production', city: 'New Brunswick', state: 'NJ', lat: 40.486, lng: -74.452 },
+    { id: '4', name: 'Auto System Production', city: 'Dallas', state: 'TX', lat: 32.777, lng: -96.797 },
+    { id: '5', name: 'Mini Speaker Production', city: 'Issaquah', state: 'WA', lat: 47.530, lng: -122.033 },
+    { id: '6', name: 'Mini Speaker Distribution', city: 'Redmond', state: 'WA', lat: 47.674, lng: -122.121 },
+    // International Sites & Warehouses
+    { id: 'EU-DE', name: 'EMEA Hub Frankfurt (EU-DE-01/02)', city: 'Frankfurt', state: 'DEU', lat: 50.110, lng: 8.682, intl: true },
+    { id: 'EU-FR', name: 'France DC (EU-FR-01)', city: 'Lyon', state: 'FRA', lat: 45.764, lng: 4.835, intl: true },
+    { id: 'APAC-SG', name: 'APAC Hub Singapore (SG-01/02)', city: 'Singapore', state: 'SGP', lat: 1.352, lng: 103.820, intl: true },
+    { id: 'APAC-AU', name: 'Australia Ops (AU-01)', city: 'Sydney', state: 'AUS', lat: -33.868, lng: 151.209, intl: true },
+    { id: 'ME-AE', name: 'ME Hub Dubai (AE-01/02)', city: 'Dubai', state: 'ARE', lat: 25.205, lng: 55.270, intl: true },
+    { id: 'LATAM-BR', name: 'LATAM Ops São Paulo (BR-01)', city: 'São Paulo', state: 'BRA', lat: -23.550, lng: -46.633, intl: true },
+    { id: 'AFR-ZA', name: 'Africa Hub Johannesburg (ZA-01)', city: 'Johannesburg', state: 'ZAF', lat: -26.205, lng: 28.045, intl: true },
+    { id: 'NORD-SE', name: 'Nordics Hub Stockholm (SE-01)', city: 'Stockholm', state: 'SWE', lat: 59.329, lng: 18.069, intl: true },
+];
+
+// Functional Locations (Asset Management)
+const functionalLocations = [
+    { id: 'EU-PROD', name: 'EMEA Production Floor', type: 'Plant', site: 'EU-DE', lat: 50.115, lng: 8.700 },
+    { id: 'EU-PROD-01', name: 'Assembly Line Frankfurt', type: 'Area', parent: 'EU-PROD', lat: 50.118, lng: 8.710 },
+    { id: 'EU-PROD-02', name: 'Quality Control Lab DE', type: 'Area', parent: 'EU-PROD', lat: 50.112, lng: 8.695 },
+    { id: 'APAC-PROD', name: 'APAC Production Hub', type: 'Plant', site: 'APAC-SG', lat: 1.358, lng: 103.835 },
+    { id: 'APAC-PROD-01', name: 'Electronics Assembly SG', type: 'Area', parent: 'APAC-PROD', lat: 1.362, lng: 103.840 },
+    { id: 'APAC-PROD-02', name: 'Testing & Packaging SG', type: 'Area', parent: 'APAC-PROD', lat: 1.355, lng: 103.830 },
+    { id: 'ME-MAINT', name: 'ME Maintenance Center', type: 'Plant', site: 'ME-AE', lat: 25.215, lng: 55.285 },
+    { id: 'ME-MAINT-01', name: 'Heavy Equipment Bay Dubai', type: 'Area', parent: 'ME-MAINT', lat: 25.220, lng: 55.290 },
+    { id: 'ME-MAINT-02', name: 'Inspection Station Abu Dhabi', type: 'Area', parent: 'ME-MAINT', lat: 24.460, lng: 54.380 },
+    { id: 'LATAM-PROD', name: 'LATAM Production Plant', type: 'Plant', site: 'LATAM-BR', lat: -23.545, lng: -46.625 },
+    { id: 'LATAM-PROD-01', name: 'Fabrication Line SP', type: 'Area', parent: 'LATAM-PROD', lat: -23.540, lng: -46.620 },
+    { id: 'AFR-DIST', name: 'Africa Distribution Center', type: 'Plant', site: 'AFR-ZA', lat: -26.200, lng: 28.055 },
+    { id: 'AFR-DIST-01', name: 'Sorting & Dispatch JHB', type: 'Area', parent: 'AFR-DIST', lat: -26.195, lng: 28.060 },
+    { id: 'NORD-PROD', name: 'Nordics Production Center', type: 'Plant', site: 'NORD-SE', lat: 59.335, lng: 18.075 },
+    { id: 'NORD-PROD-01', name: 'CNC Machining Stockholm', type: 'Area', parent: 'NORD-PROD', lat: 59.340, lng: 18.080 },
+    { id: 'NORD-PROD-02', name: 'Welding & Assembly SWE', type: 'Area', parent: 'NORD-PROD', lat: 59.330, lng: 18.070 },
+];
+
+const customers = [
+    { id: 'DE-001', name: 'Contoso Europe', city: 'Berlin', country: 'DEU', lat: 52.520, lng: 13.405 },
+    { id: 'US-003', name: 'Forest Wholesales', city: 'Los Angeles', country: 'USA', lat: 34.052, lng: -118.244 },
+    { id: 'US-013', name: 'Pelican Wholesales', city: 'New York', country: 'USA', lat: 40.713, lng: -74.006 },
+    { id: 'US-040', name: 'Contoso Retail USA', city: 'Seattle', country: 'USA', lat: 47.606, lng: -122.332 },
+    { id: 'US-042', name: 'CarePoint Medical Group', city: 'Houston', country: 'USA', lat: 29.760, lng: -95.370 },
+    { id: 'US-043', name: 'Federal Defense Logistics', city: 'Washington', country: 'USA', lat: 38.907, lng: -77.037 },
+    { id: 'US-045', name: 'NovaTech Cloud Services', city: 'San Francisco', country: 'USA', lat: 37.775, lng: -122.418 },
+    { id: 'US-046', name: 'Quantum AI Labs', city: 'Austin', country: 'USA', lat: 30.267, lng: -97.743 },
+    { id: 'US-050', name: 'Pinnacle Manufacturing Corp', city: 'Detroit', country: 'USA', lat: 42.331, lng: -83.046 },
+    { id: 'US-051', name: 'SteelForge Industries', city: 'Pittsburgh', country: 'USA', lat: 40.441, lng: -79.996 },
+    { id: 'US-055', name: 'Apex Consulting Group', city: 'Chicago', country: 'USA', lat: 41.878, lng: -87.630 },
+    { id: 'US-060', name: 'Carrefour Group', city: 'Paris', country: 'FRA', lat: 48.857, lng: 2.352 },
+    { id: 'US-062', name: 'Airbus Group', city: 'Toulouse', country: 'FRA', lat: 43.605, lng: 1.444 },
+    { id: 'US-064', name: 'AB InBev', city: 'Brussels', country: 'BEL', lat: 50.850, lng: 4.352 },
+    { id: 'US-067', name: 'Walmart Inc.', city: 'Bentonville', country: 'USA', lat: 36.373, lng: -94.209 },
+    { id: 'US-069', name: 'Amazon Web Services', city: 'Seattle', country: 'USA', lat: 47.622, lng: -122.337 },
+    // Africa
+    { id: 'ZA-001', name: 'Sasol Mining Group', city: 'Johannesburg', country: 'ZAF', lat: -26.195, lng: 28.034 },
+    { id: 'NG-001', name: 'Dangote Industries', city: 'Lagos', country: 'NGA', lat: 6.524, lng: 3.379 },
+    { id: 'KE-001', name: 'East African Breweries', city: 'Nairobi', country: 'KEN', lat: -1.286, lng: 36.817 },
+    { id: 'EG-001', name: 'Orascom Construction', city: 'Cairo', country: 'EGY', lat: 30.044, lng: 31.236 },
+    // LATAM
+    { id: 'CO-001', name: 'Ecopetrol S.A.', city: 'Bogotá', country: 'COL', lat: 4.711, lng: -74.072 },
+    { id: 'CL-001', name: 'CODELCO Mining', city: 'Santiago', country: 'CHL', lat: -33.437, lng: -70.650 },
+    { id: 'PE-001', name: 'Southern Copper Peru', city: 'Lima', country: 'PER', lat: -12.046, lng: -77.043 },
+    { id: 'AR-001', name: 'YPF Energia', city: 'Buenos Aires', country: 'ARG', lat: -34.617, lng: -58.368 },
+    // Australia
+    { id: 'AU-001', name: 'BHP Mining Australia', city: 'Melbourne', country: 'AUS', lat: -37.840, lng: 144.950 },
+    { id: 'AU-002', name: 'Rio Tinto Pacific', city: 'Perth', country: 'AUS', lat: -31.965, lng: 115.880 },
+    // Italy
+    { id: 'IT-001', name: 'Eni SpA', city: 'Rome', country: 'ITA', lat: 41.903, lng: 12.496 },
+    { id: 'IT-002', name: 'Leonardo Aerospace', city: 'Milan', country: 'ITA', lat: 45.464, lng: 9.190 },
+    // France
+    { id: 'FR-001', name: 'Schneider Electric', city: 'Paris', country: 'FRA', lat: 48.870, lng: 2.320 },
+    { id: 'FR-002', name: 'Saint-Gobain Industries', city: 'Lyon', country: 'FRA', lat: 45.764, lng: 4.835 },
+    // Nordics
+    { id: 'SE-001', name: 'Volvo Group Sweden', city: 'Gothenburg', country: 'SWE', lat: 57.720, lng: 11.990 },
+    { id: 'DK-001', name: 'Maersk Logistics', city: 'Copenhagen', country: 'DNK', lat: 55.676, lng: 12.568 },
+    // Germany
+    { id: 'DE-002', name: 'Siemens Energy AG', city: 'Munich', country: 'DEU', lat: 48.137, lng: 11.576 },
+    { id: 'DE-003', name: 'ThyssenKrupp Industries', city: 'Essen', country: 'DEU', lat: 51.455, lng: 7.012 },
+    // East Europe
+    { id: 'PL-001', name: 'KGHM Polish Copper', city: 'Wroclaw', country: 'POL', lat: 51.110, lng: 17.032 },
+    { id: 'CZ-001', name: 'Skoda Machine Works', city: 'Prague', country: 'CZE', lat: 50.076, lng: 14.438 },
+    { id: 'RO-001', name: 'Petrom Energy Romania', city: 'Bucharest', country: 'ROU', lat: 44.426, lng: 26.103 },
+    // Middle East
+    { id: 'AE-001', name: 'ADNOC Group UAE', city: 'Abu Dhabi', country: 'ARE', lat: 24.470, lng: 54.360 },
+    { id: 'SA-001', name: 'Saudi Aramco', city: 'Dhahran', country: 'SAU', lat: 26.274, lng: 50.208 },
+    { id: 'QA-001', name: 'Qatar Energy LNG', city: 'Doha', country: 'QAT', lat: 25.286, lng: 51.535 },
+];
+
+// ═══════════════════════════════════════════════════════
+// MAP INITIALIZATION
+// ═══════════════════════════════════════════════════════
+
+const map = L.map('map', {
+    center: [30, 0],
+    zoom: 2.5,
+    minZoom: 2,
+    maxZoom: 12,
+    zoomControl: true,
+    attributionControl: false,
+    worldCopyJump: true
+});
+
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    attribution: ''
+}).addTo(map);
+
+const layers = { entities: true, vendors: true, customers: true, flows: true };
+const markers = { entities: [], vendors: [], customers: [], sites: [] };
+const flowLines = [];
+
+// Geodesic arc calculator (great-circle interpolation with antimeridian split)
+function getGeodesicArc(from, to, numPoints) {
+    const toRad = d => d * Math.PI / 180;
+    const toDeg = r => r * 180 / Math.PI;
+    const lat1 = toRad(from[0]), lng1 = toRad(from[1]);
+    const lat2 = toRad(to[0]), lng2 = toRad(to[1]);
+    const d = 2 * Math.asin(Math.sqrt(
+        Math.pow(Math.sin((lat2 - lat1) / 2), 2) +
+        Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin((lng2 - lng1) / 2), 2)
+    ));
+    if (d < 0.001) return [[from, to]];
+    const raw = [];
+    for (let i = 0; i <= numPoints; i++) {
+        const f = i / numPoints;
+        const A = Math.sin((1 - f) * d) / Math.sin(d);
+        const B = Math.sin(f * d) / Math.sin(d);
+        const x = A * Math.cos(lat1) * Math.cos(lng1) + B * Math.cos(lat2) * Math.cos(lng2);
+        const y = A * Math.cos(lat1) * Math.sin(lng1) + B * Math.cos(lat2) * Math.sin(lng2);
+        const z = A * Math.sin(lat1) + B * Math.sin(lat2);
+        raw.push([toDeg(Math.atan2(z, Math.sqrt(x * x + y * y))), toDeg(Math.atan2(y, x))]);
+    }
+    // Split at antimeridian crossings into separate segments
+    const segments = [[]];
+    segments[0].push(raw[0]);
+    for (let i = 1; i < raw.length; i++) {
+        const diff = raw[i][1] - raw[i - 1][1];
+        if (Math.abs(diff) > 170) {
+            // Antimeridian crossing — interpolate the split point
+            const prevLng = raw[i - 1][1];
+            const currLng = raw[i][1];
+            const prevLat = raw[i - 1][0];
+            const currLat = raw[i][0];
+            const edge = prevLng > 0 ? 180 : -180;
+            const ratio = (edge - prevLng) / (currLng + (prevLng > 0 ? 360 : -360) - prevLng);
+            const midLat = prevLat + ratio * (currLat - prevLat);
+            segments[segments.length - 1].push([midLat, edge]);
+            segments.push([[midLat, -edge]]);
+        }
+        segments[segments.length - 1].push(raw[i]);
+    }
+    return segments;
+}
+
+function createIcon(color, size, glow) {
+    return L.divIcon({
+        className: '',
+        html: `<div style="width:${size}px;height:${size}px;background:${color};border-radius:50%;border:2px solid rgba(255,255,255,.4);box-shadow:0 0 ${glow}px ${color};--glow:${color}" class="pulse-marker"></div>`,
+        iconSize: [size, size],
+        iconAnchor: [size/2, size/2]
+    });
+}
+
+// Legal Entities
+legalEntities.forEach(e => {
+    const color = e.type === 'hq' ? '#ffffff' : e.type === 'subsidiary' ? '#81d4fa' : '#4fc3f7';
+    const size = e.type === 'hq' ? 16 : 10;
+    const m = L.marker([e.lat, e.lng], { icon: createIcon(color, size, 8) })
+        .bindPopup(`<div class="popup-title">${e.id} — ${e.name}</div><div class="popup-row"><strong>City:</strong> ${e.city} · <strong>Country:</strong> ${e.country}</div><div class="popup-row"><strong>Type:</strong> ${e.type === 'hq' ? 'Headquarters' : e.type === 'subsidiary' ? 'Subsidiary' : 'Legal Entity'}</div>`)
+        .addTo(map);
+    markers.entities.push(m);
+});
+
+// Sites (USMF)
+sites.forEach(s => {
+    const color = s.intl ? '#b3e5fc' : '#e3f2fd';
+    const size = s.intl ? 10 : 8;
+    const m = L.marker([s.lat, s.lng], { icon: createIcon(color, size, s.intl ? 6 : 5) })
+        .bindPopup(`<div class="popup-title">Site ${s.id} — ${s.name}</div><div class="popup-row"><strong>City:</strong> ${s.city}, ${s.state}</div><div class="popup-row"><strong>Entity:</strong> USMF${s.intl ? ' (International)' : ''}</div>`)
+        .addTo(map);
+    markers.sites.push(m);
+});
+
+// Functional Locations
+functionalLocations.forEach(fl => {
+    const color = fl.type === 'Plant' ? '#ffb74d' : '#fff176';
+    const size = fl.type === 'Plant' ? 8 : 6;
+    const m = L.marker([fl.lat, fl.lng], { icon: createIcon(color, size, 4) })
+        .bindPopup(`<div class="popup-title">${fl.id} — ${fl.name}</div><div class="popup-row"><strong>Type:</strong> ${fl.type}</div><div class="popup-row">${fl.parent ? '<strong>Parent:</strong> ' + fl.parent : '<strong>Site:</strong> ' + fl.site}</div>`)
+        .addTo(map);
+    markers.sites.push(m);
+});
+
+// Vendors
+vendors.forEach(v => {
+    const m = L.marker([v.lat, v.lng], { icon: createIcon('#4fc3f7', 9, 6) })
+        .bindPopup(`<div class="popup-title">${v.id} — ${v.name}</div><div class="popup-row"><strong>City:</strong> ${v.city} · <strong>Country:</strong> ${v.country}</div><div class="popup-row"><strong>Monthly Spend:</strong> $${(v.spend/1000).toFixed(0)}K</div>`)
+        .addTo(map);
+    markers.vendors.push(m);
+});
+
+// Customers
+customers.forEach(c => {
+    const m = L.marker([c.lat, c.lng], { icon: createIcon('#81d4fa', 7, 4) })
+        .bindPopup(`<div class="popup-title">${c.id} — ${c.name}</div><div class="popup-row"><strong>City:</strong> ${c.city} · <strong>Country:</strong> ${c.country}</div>`)
+        .addTo(map);
+    markers.customers.push(m);
+});
+
+// ═══════════════════════════════════════════════════════
+// SUPPLY FLOW LINES (Animated Ant-Paths)
+// ═══════════════════════════════════════════════════════
+
+const flowRoutes = [
+    // P2P: Vendor → USMF HQ
+    { from: [51.228, 6.774], to: [47.674, -122.121], color: '#4fc3f7', label: 'DE-001 → USMF (CNC Parts)', type: 'p2p' },
+    { from: [51.508, -0.076], to: [47.674, -122.121], color: '#4fc3f7', label: 'GB-001 → USMF (Hydraulics)', type: 'p2p' },
+    { from: [35.444, 139.638], to: [47.674, -122.121], color: '#4fc3f7', label: 'JP-001 → USMF (Chemicals)', type: 'p2p' },
+    { from: [34.694, 135.502], to: [47.674, -122.121], color: '#4fc3f7', label: 'JP-002 → USMF (Bearings)', type: 'p2p' },
+    { from: [39.914, 116.397], to: [47.674, -122.121], color: '#4fc3f7', label: 'CN-001 → USMF (Electronics)', type: 'p2p' },
+    { from: [49.283, -123.121], to: [47.674, -122.121], color: '#4fc3f7', label: 'CA-001 → USMF (Steel)', type: 'p2p' },
+    { from: [25.687, -100.316], to: [32.777, -96.797], color: '#4fc3f7', label: 'MX-001 → Site 4 (Copper)', type: 'p2p' },
+    // P2P: Africa/LATAM/AU Vendors → USMF
+    { from: [-26.205, 28.050], to: [47.674, -122.121], color: '#4fc3f7', label: 'ZA-100 → USMF (Platinum Ore)', type: 'p2p' },
+    { from: [33.573, -7.589], to: [47.674, -122.121], color: '#4fc3f7', label: 'MA-100 → USMF (Phosphates)', type: 'p2p' },
+    { from: [5.603, -0.187], to: [47.674, -122.121], color: '#4fc3f7', label: 'GH-100 → USMF (Gold Alloys)', type: 'p2p' },
+    { from: [-6.792, 39.208], to: [47.674, -122.121], color: '#4fc3f7', label: 'TZ-100 → USMF (Tanzanite)', type: 'p2p' },
+    { from: [-22.907, -43.173], to: [47.674, -122.121], color: '#4fc3f7', label: 'BR-100 → USMF (Iron Ore)', type: 'p2p' },
+    { from: [-34.604, -58.382], to: [47.674, -122.121], color: '#4fc3f7', label: 'AR-100 → USMF (Steel Pipes)', type: 'p2p' },
+    { from: [6.251, -75.564], to: [47.674, -122.121], color: '#4fc3f7', label: 'CO-100 → USMF (Cement)', type: 'p2p' },
+    { from: [-33.449, -70.669], to: [47.674, -122.121], color: '#4fc3f7', label: 'CL-100 → USMF (Lithium)', type: 'p2p' },
+    { from: [-31.951, 115.861], to: [47.674, -122.121], color: '#4fc3f7', label: 'AU-100 → USMF (Iron Ore)', type: 'p2p' },
+    { from: [-37.814, 144.963], to: [47.674, -122.121], color: '#4fc3f7', label: 'AU-101 → USMF (Rare Earth)', type: 'p2p' },
+    // P2P: Russia/Nordics/ME/Asia/Canada Vendors → USMF
+    { from: [55.756, 37.617], to: [47.674, -122.121], color: '#4fc3f7', label: 'RU-100 Norilsk Nickel → USMF (Nickel)', type: 'p2p' },
+    { from: [59.133, 37.911], to: [47.674, -122.121], color: '#4fc3f7', label: 'RU-101 Severstal → USMF (HRC Steel)', type: 'p2p' },
+    { from: [57.709, 11.975], to: [47.674, -122.121], color: '#4fc3f7', label: 'SE-100 SKF → USMF (Bearings)', type: 'p2p' },
+    { from: [59.914, 10.752], to: [47.674, -122.121], color: '#4fc3f7', label: 'NO-100 Norsk Hydro → USMF (Aluminium)', type: 'p2p' },
+    { from: [60.170, 24.938], to: [47.674, -122.121], color: '#4fc3f7', label: 'FI-100 Outokumpu → USMF (Stainless)', type: 'p2p' },
+    { from: [31.630, -8.009], to: [47.674, -122.121], color: '#4fc3f7', label: 'MA-101 Managem → USMF (Cobalt)', type: 'p2p' },
+    { from: [24.453, 54.377], to: [47.674, -122.121], color: '#4fc3f7', label: 'AE-100 Emirates Steel → USMF (Rebar)', type: 'p2p' },
+    { from: [24.713, 46.675], to: [47.674, -122.121], color: '#4fc3f7', label: 'SA-100 SABIC → USMF (Polymers)', type: 'p2p' },
+    { from: [-6.175, 106.845], to: [47.674, -122.121], color: '#4fc3f7', label: 'ID-100 Aneka Tambang → USMF (Tin)', type: 'p2p' },
+    { from: [24.804, 120.968], to: [47.674, -122.121], color: '#4fc3f7', label: 'TW-100 TSMC → USMF (Semiconductors)', type: 'p2p' },
+    { from: [49.283, -123.121], to: [47.674, -122.121], color: '#4fc3f7', label: 'CA-100 Teck → USMF (Zinc/Copper)', type: 'p2p' },
+    // O2C: USMF → Key Customers
+    { from: [47.674, -122.121], to: [52.520, 13.405], color: '#ffffff', label: 'USMF → Contoso Europe', type: 'o2c' },
+    { from: [47.674, -122.121], to: [48.857, 2.352], color: '#ffffff', label: 'USMF → Carrefour Group', type: 'o2c' },
+    { from: [47.674, -122.121], to: [43.605, 1.444], color: '#ffffff', label: 'USMF → Airbus Group', type: 'o2c' },
+    { from: [47.674, -122.121], to: [50.850, 4.352], color: '#ffffff', label: 'USMF → AB InBev', type: 'o2c' },
+    { from: [47.674, -122.121], to: [40.713, -74.006], color: '#ffffff', label: 'USMF → Pelican Wholesales (NYC)', type: 'o2c' },
+    // O2C: USMF → Africa/LATAM/AU Customers
+    { from: [47.674, -122.121], to: [-26.195, 28.034], color: '#ffffff', label: 'USMF → Sasol Mining (SO-001010)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [6.524, 3.379], color: '#ffffff', label: 'USMF → Dangote Industries (SO-001011)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-1.286, 36.817], color: '#ffffff', label: 'USMF → East African Breweries (SO-001012)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [30.044, 31.236], color: '#ffffff', label: 'USMF → Orascom Construction (SO-001013)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [4.711, -74.072], color: '#ffffff', label: 'USMF → Ecopetrol (SO-001014)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-33.437, -70.650], color: '#ffffff', label: 'USMF → CODELCO (SO-001015)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-12.046, -77.043], color: '#ffffff', label: 'USMF → Southern Copper (SO-001016)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-34.617, -58.368], color: '#ffffff', label: 'USMF → YPF Energia (SO-001017)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-37.840, 144.950], color: '#ffffff', label: 'USMF → BHP Mining (SO-001018)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [-31.965, 115.880], color: '#ffffff', label: 'USMF → Rio Tinto (SO-001019)', type: 'o2c' },
+    // O2C: USMF → Europe/Nordics/EastEurope/MEA Customers
+    { from: [47.674, -122.121], to: [41.903, 12.496], color: '#ffffff', label: 'USMF → Eni SpA (SO-001020)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [45.464, 9.190], color: '#ffffff', label: 'USMF → Leonardo Aerospace (SO-001021)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [48.870, 2.320], color: '#ffffff', label: 'USMF → Schneider Electric (SO-001022)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [45.764, 4.835], color: '#ffffff', label: 'USMF → Saint-Gobain (SO-001023)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [57.720, 11.990], color: '#ffffff', label: 'USMF → Volvo Group (SO-001024)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [55.676, 12.568], color: '#ffffff', label: 'USMF → Maersk (SO-001025)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [48.137, 11.576], color: '#ffffff', label: 'USMF → Siemens Energy (SO-001026)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [51.455, 7.012], color: '#ffffff', label: 'USMF → ThyssenKrupp (SO-001027)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [51.110, 17.032], color: '#ffffff', label: 'USMF → KGHM Copper (SO-001028)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [50.076, 14.438], color: '#ffffff', label: 'USMF → Skoda Works (SO-001029)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [44.426, 26.103], color: '#ffffff', label: 'USMF → Petrom Energy (SO-001030)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [24.470, 54.360], color: '#ffffff', label: 'USMF → ADNOC (SO-001031)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [26.274, 50.208], color: '#ffffff', label: 'USMF → Saudi Aramco (SO-001032)', type: 'o2c' },
+    { from: [47.674, -122.121], to: [25.286, 51.535], color: '#ffffff', label: 'USMF → Qatar Energy (SO-001033)', type: 'o2c' },
+    // IC: Intercompany
+    { from: [47.674, -122.121], to: [52.520, 13.405], color: '#90caf9', label: 'USMF ↔ DEMF', type: 'ic' },
+    { from: [47.674, -122.121], to: [35.682, 139.759], color: '#90caf9', label: 'USMF ↔ JPMF', type: 'ic' },
+    { from: [47.674, -122.121], to: [39.904, 116.407], color: '#90caf9', label: 'USMF ↔ CNMF', type: 'ic' },
+    { from: [47.674, -122.121], to: [-23.550, -46.633], color: '#90caf9', label: 'USMF ↔ BRMF', type: 'ic' },
+    { from: [47.674, -122.121], to: [19.432, -99.133], color: '#90caf9', label: 'USMF ↔ MXMF', type: 'ic' },
+    // Bank flows
+    { from: [47.674, -122.121], to: [50.110, 8.682], color: '#b3e5fc', label: 'USMF OPER → Deutsche Bank (EUR)', type: 'bank' },
+    { from: [47.674, -122.121], to: [-23.550, -46.633], color: '#b3e5fc', label: 'USMF → Banco Itaú (BRL Treasury)', type: 'bank' },
+    { from: [47.674, -122.121], to: [-34.604, -58.382], color: '#b3e5fc', label: 'USMF → Banco Nación Argentina (ARS)', type: 'bank' },
+    { from: [47.674, -122.121], to: [19.432, -99.133], color: '#b3e5fc', label: 'USMF → BBVA México (MXN)', type: 'bank' },
+    { from: [50.110, 8.682], to: [48.857, 2.352], color: '#b3e5fc', label: 'Deutsche Bank → BNP Paribas (EUR IC)', type: 'bank' },
+    { from: [50.110, 8.682], to: [51.507, -0.128], color: '#b3e5fc', label: 'Deutsche Bank → Barclays London (GBP)', type: 'bank' },
+    { from: [50.110, 8.682], to: [59.329, 18.069], color: '#b3e5fc', label: 'Deutsche Bank → SEB Stockholm (SEK)', type: 'bank' },
+    { from: [47.674, -122.121], to: [1.352, 103.820], color: '#b3e5fc', label: 'USMF → DBS Singapore (SGD)', type: 'bank' },
+    { from: [1.352, 103.820], to: [35.682, 139.759], color: '#b3e5fc', label: 'DBS Singapore → MUFG Tokyo (JPY)', type: 'bank' },
+    { from: [1.352, 103.820], to: [-33.868, 151.209], color: '#b3e5fc', label: 'DBS Singapore → ANZ Sydney (AUD)', type: 'bank' },
+    // Site-to-Site Transfer Flows (Warehouse/Distribution)
+    { from: [47.674, -122.121], to: [50.110, 8.682], color: '#ffb74d', label: 'HQ → EMEA Hub Frankfurt (Transfer)', type: 'transfer' },
+    { from: [47.674, -122.121], to: [1.352, 103.820], color: '#ffb74d', label: 'HQ → APAC Hub Singapore (Transfer)', type: 'transfer' },
+    { from: [47.674, -122.121], to: [25.205, 55.270], color: '#ffb74d', label: 'HQ → ME Hub Dubai (Transfer)', type: 'transfer' },
+    { from: [47.674, -122.121], to: [-23.550, -46.633], color: '#ffb74d', label: 'HQ → LATAM Hub São Paulo (Transfer)', type: 'transfer' },
+    { from: [47.674, -122.121], to: [-26.205, 28.045], color: '#ffb74d', label: 'HQ → Africa Hub JHB (Transfer)', type: 'transfer' },
+    { from: [47.674, -122.121], to: [59.329, 18.069], color: '#ffb74d', label: 'HQ → Nordics Hub Stockholm (Transfer)', type: 'transfer' },
+    { from: [50.110, 8.682], to: [45.764, 4.835], color: '#ffb74d', label: 'EMEA Hub → France DC Lyon (Regional)', type: 'transfer' },
+    { from: [1.352, 103.820], to: [-33.868, 151.209], color: '#ffb74d', label: 'APAC Hub → Australia Ops Sydney (Regional)', type: 'transfer' },
+    // Cross-region transfers
+    { from: [-26.205, 28.045], to: [50.110, 8.682], color: '#ffb74d', label: 'Africa Hub JHB → EMEA Hub Frankfurt', type: 'transfer' },
+    { from: [-26.205, 28.045], to: [25.205, 55.270], color: '#ffb74d', label: 'Africa Hub JHB → ME Hub Dubai', type: 'transfer' },
+    { from: [-33.868, 151.209], to: [1.352, 103.820], color: '#ffb74d', label: 'Australia Ops → APAC Hub Singapore', type: 'transfer' },
+    { from: [-31.951, 115.861], to: [1.352, 103.820], color: '#ffb74d', label: 'AU Perth → APAC Hub Singapore', type: 'transfer' },
+    { from: [50.110, 8.682], to: [-23.550, -46.633], color: '#ffb74d', label: 'EMEA Hub → LATAM Hub São Paulo', type: 'transfer' },
+    { from: [45.764, 4.835], to: [-23.550, -46.633], color: '#ffb74d', label: 'France DC Lyon → LATAM Hub São Paulo', type: 'transfer' },
+];
+
+flowRoutes.forEach(route => {
+    // Static polyline styles per flow type (no animation)
+    const styles = {
+        p2p:      { dashArray: '12 8',    weight: 2.5, opacity: 0.75 },
+        o2c:      { dashArray: '4 8',     weight: 2,   opacity: 0.70 },
+        ic:       { dashArray: '16 8 4 8', weight: 2,  opacity: 0.65 },
+        transfer: { dashArray: '3 6',     weight: 3,   opacity: 0.80 },
+        bank:     { dashArray: '20 12',   weight: 1.5, opacity: 0.55 },
+    };
+    const s = styles[route.type] || styles.p2p;
+
+    // Geodesic arc (returns array of segments for antimeridian-crossing routes)
+    const segments = getGeodesicArc(route.from, route.to, 40);
+    // Create a polyline per segment, grouped as one logical flow
+    const paths = segments.map(seg => L.polyline(seg, {
+        dashArray: s.dashArray,
+        weight: s.weight,
+        color: route.color,
+        opacity: s.opacity,
+        lineCap: 'round'
+    }).addTo(map));
+    // Use the first segment for popup
+    paths[0].bindPopup(`<div class="popup-title">${route.label}</div><div class="popup-row"><strong>Type:</strong> ${route.type.toUpperCase()}</div>`);
+    // Store metadata on all segments
+    paths.forEach(p => {
+        p._flowType = route.type;
+        p._originalColor = route.color;
+        p._originalWeight = s.weight;
+        p._originalOpacity = s.opacity;
+        p._label = route.label;
+        flowLines.push(p);
+    });
+});
+
+// ═══════════════════════════════════════════════════════
+// REGION CLASSIFICATION
+// ═══════════════════════════════════════════════════════
+function getRegion(country) {
+    const regionMap = {
+        'USA':'Americas','CAN':'Americas','MEX':'Americas',
+        'DEU':'Europe','GBR':'Europe','FRA':'Europe','ITA':'Europe','BEL':'Europe',
+        'SWE':'Nordics','NOR':'Nordics','FIN':'Nordics','DNK':'Nordics',
+        'POL':'East Europe','CZE':'East Europe','ROU':'East Europe',
+        'RUS':'Russia',
+        'ZAF':'Africa','MAR':'Africa','GHA':'Africa','TZA':'Africa','NGA':'Africa','KEN':'Africa','EGY':'Africa',
+        'BRA':'LATAM','ARG':'LATAM','COL':'LATAM','CHL':'LATAM','PER':'LATAM',
+        'AUS':'Asia-Pacific','JPN':'Asia-Pacific','CHN':'Asia-Pacific','IDN':'Asia-Pacific','TWN':'Asia-Pacific','SGP':'Asia-Pacific','IND':'Asia-Pacific','MYS':'Asia-Pacific','THA':'Asia-Pacific',
+        'ARE':'Middle East','SAU':'Middle East','QAT':'Middle East',
+    };
+    return regionMap[country] || 'Other';
+}
+
+// Tag markers with region
+markers.vendors.forEach((m, i) => { m._region = getRegion(vendors[i].country); });
+markers.customers.forEach((m, i) => { m._region = getRegion(customers[i].country); });
+markers.sites.forEach((m, i) => {
+    if (i < sites.length) m._siteRegion = sites[i].intl ? 'International' : 'US';
+    else m._siteRegion = 'International'; // functional locations
+});
+
+// ═══════════════════════════════════════════════════════
+// DYNAMIC LEGEND (Interactive Filter Panel)
+// ═══════════════════════════════════════════════════════
+
+const legend = L.control({ position: 'bottomleft' });
+legend.onAdd = function() {
+    const div = L.DomUtil.create('div', 'map-legend');
+    L.DomEvent.disableClickPropagation(div);
+    L.DomEvent.disableScrollPropagation(div);
+    div.innerHTML = `
+        <div class="legend-header"><h4>&#9881; Filters &amp; Legend</h4></div>
+
+        <div class="legend-section">
+            <div class="legend-section-title" onclick="toggleLegendSection(this)"><span>&#128205; Sites</span><span class="arrow">▼</span></div>
+            <div class="legend-section-body">
+                <label class="legend-filter"><input type="checkbox" checked data-filter="site" data-value="US" onchange="applyFilters()"><div class="legend-dot" style="background:#e3f2fd"></div> US Sites (6)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="site" data-value="International" onchange="applyFilters()"><div class="legend-dot" style="background:#b3e5fc"></div> Int'l Sites &amp; Warehouses (8)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="site" data-value="FuncLoc" onchange="applyFilters()"><div class="legend-dot" style="background:#ffb74d"></div> Functional Locations (16)</label>
+            </div>
+        </div>
+
+        <div class="legend-section">
+            <div class="legend-section-title" onclick="toggleLegendSection(this)"><span>&#128666; Vendors</span><span class="arrow">▼</span></div>
+            <div class="legend-section-body">
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Americas" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Americas (US/CA/MX)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Europe" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Europe (DE/GB)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Nordics" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Nordics (SE/NO/FI)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Russia" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Russia</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Africa" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Africa (ZA/MA/GH/TZ)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="LATAM" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> LATAM (BR/AR/CO/CL)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Middle East" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Middle East (AE/SA)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="vendor" data-value="Asia-Pacific" onchange="applyFilters()"><div class="legend-dot" style="background:#4fc3f7"></div> Asia-Pacific (JP/CN/ID/TW/AU)</label>
+            </div>
+        </div>
+
+        <div class="legend-section">
+            <div class="legend-section-title" onclick="toggleLegendSection(this)"><span>&#128101; Customers</span><span class="arrow">▼</span></div>
+            <div class="legend-section-body">
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Americas" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Americas (US)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Europe" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Europe (DE/IT/FR/BE)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Nordics" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Nordics (SE/DK)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="East Europe" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> East Europe (PL/CZ/RO)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Africa" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Africa (ZA/NG/KE/EG)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="LATAM" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> LATAM (CO/CL/PE/AR)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Middle East" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Middle East (AE/SA/QA)</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="customer" data-value="Asia-Pacific" onchange="applyFilters()"><div class="legend-dot" style="background:#81d4fa"></div> Asia-Pacific (AU)</label>
+            </div>
+        </div>
+
+        <div class="legend-section">
+            <div class="legend-section-title" onclick="toggleLegendSection(this)"><span>&#128260; Flow Types</span><span class="arrow">▼</span></div>
+            <div class="legend-section-body">
+                <label class="legend-filter"><input type="checkbox" checked data-filter="flow" data-value="p2p" onchange="applyFilters()"><svg width="28" height="6"><line x1="0" y1="3" x2="28" y2="3" stroke="#4fc3f7" stroke-width="2.5" stroke-dasharray="6,4"/></svg> P2P — Procure-to-Pay</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="flow" data-value="o2c" onchange="applyFilters()"><svg width="28" height="6"><line x1="0" y1="3" x2="28" y2="3" stroke="#ffffff" stroke-width="2" stroke-dasharray="2,4"/></svg> O2C — Order-to-Cash</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="flow" data-value="ic" onchange="applyFilters()"><svg width="28" height="6"><line x1="0" y1="3" x2="28" y2="3" stroke="#90caf9" stroke-width="2" stroke-dasharray="8,4,2,4"/></svg> IC — Intercompany</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="flow" data-value="transfer" onchange="applyFilters()"><svg width="28" height="6"><line x1="0" y1="3" x2="28" y2="3" stroke="#ffb74d" stroke-width="3" stroke-dasharray="2,3"/></svg> Transfers — Site-to-Site</label>
+                <label class="legend-filter"><input type="checkbox" checked data-filter="flow" data-value="bank" onchange="applyFilters()"><svg width="28" height="6"><line x1="0" y1="3" x2="28" y2="3" stroke="#b3e5fc" stroke-width="1.5" stroke-dasharray="10,6"/></svg> Bank &amp; Treasury</label>
+            </div>
+        </div>
+    `;
+    return div;
+};
+legend.addTo(map);
+
+// ═══════════════════════════════════════════════════════
+// INTERACTIONS & FILTER ENGINE
+// ═══════════════════════════════════════════════════════
+
+function toggleLegendSection(el) {
+    el.classList.toggle('collapsed');
+}
+
+function getActiveFilters(filterType) {
+    const checkboxes = document.querySelectorAll(`input[data-filter="${filterType}"]:checked`);
+    return Array.from(checkboxes).map(cb => cb.dataset.value);
+}
+
+function applyFilters() {
+    const activeSites = getActiveFilters('site');
+    const activeVendorRegions = getActiveFilters('vendor');
+    const activeCustomerRegions = getActiveFilters('customer');
+    const activeFlows = getActiveFilters('flow');
+
+    // Sites & Functional Locations
+    markers.sites.forEach((m, i) => {
+        if (i < sites.length) {
+            const region = sites[i].intl ? 'International' : 'US';
+            const visible = layers.entities && activeSites.includes(region);
+            m.setOpacity(visible ? 1 : 0);
+        } else {
+            // Functional locations
+            const visible = layers.entities && activeSites.includes('FuncLoc');
+            m.setOpacity(visible ? 1 : 0);
+        }
+    });
+
+    // Vendors by region
+    markers.vendors.forEach(m => {
+        const visible = layers.vendors && activeVendorRegions.includes(m._region);
+        m.setOpacity(visible ? 1 : 0);
+    });
+
+    // Customers by region
+    markers.customers.forEach(m => {
+        const visible = layers.customers && activeCustomerRegions.includes(m._region);
+        m.setOpacity(visible ? 1 : 0);
+    });
+
+    // Flows by type
+    flowLines.forEach(l => {
+        const visible = layers.flows && activeFlows.includes(l._flowType);
+        l.setStyle({ opacity: visible ? 0.7 : 0 });
+    });
+
+    // Dim unchecked labels
+    document.querySelectorAll('.legend-filter').forEach(lf => {
+        const cb = lf.querySelector('input[type="checkbox"]');
+        lf.classList.toggle('dimmed', !cb.checked);
+    });
+
+    // Sync flow bar buttons with legend checkboxes
+    const activeFlowSet = new Set(activeFlows);
+    document.querySelectorAll('.flow-btn').forEach(btn => {
+        const type = btn.dataset.flow;
+        btn.classList.toggle('active', activeFlowSet.has(type));
+    });
+}
+
+function toggleLayer(layer) {
+    const pill = document.querySelector(`.layer-pill.${layer}`);
+    layers[layer] = !layers[layer];
+    pill.classList.toggle('active');
+    applyFilters();
+}
+
+function updateVisibility() {
+    markers.entities.forEach(m => m.setOpacity(layers.entities ? 1 : 0));
+    applyFilters();
+}
+
+function toggleFlow(btn) {
+    const type = btn.dataset.flow;
+    // Toggle legend checkbox (source of truth)
+    const cb = document.querySelector(`input[data-filter="flow"][data-value="${type}"]`);
+    if (cb) { cb.checked = !cb.checked; }
+    applyFilters();
+}
+
+function showPanel(id) {
+    document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel-section').forEach(s => s.classList.remove('active'));
+    event.target.classList.add('active');
+    document.getElementById('sec-' + id).classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════
+// ENTITY LIST
+// ═══════════════════════════════════════════════════════
+
+function buildEntityList() {
+    const list = document.getElementById('entityList');
+    legalEntities.forEach(e => {
+        const color = e.type === 'hq' ? '#58a6ff' : e.type === 'subsidiary' ? '#d8b4fe' : '#3fb950';
+        const tag = e.type === 'hq' ? 'HQ' : e.type === 'subsidiary' ? 'SUB' : 'LE';
+        list.innerHTML += `
+            <div class="entity-card" onclick="map.flyTo([${e.lat},${e.lng}], 6)">
+                <div class="name">${e.id} — ${e.name}</div>
+                <div class="meta">
+                    <span class="type-tag" style="background:${color}22;color:${color}">${tag}</span>
+                    ${e.city}, ${e.country}
+                </div>
+            </div>
+        `;
+    });
+}
+buildEntityList();
+
+// ═══════════════════════════════════════════════════════
+// DISRUPTION SIMULATION DATA
+// ═══════════════════════════════════════════════════════
+
+const disruptions = [
+    { type: 'TARIFF', severity: 'critical', color: '#ef5350', title: 'US-China Tariff Escalation — 45% on Electronics',
+      desc: 'New tariff round effective Jun 15. CN-001 (Contoso Asia) shipments subject to 45% duty on electronic components.',
+      flow: 'P2P', route: 'CN-001 → USMF', impact: '$880K', reco: 'Shift to TW-100 TSMC or APAC-SG hub for re-export',
+      lat: 39.914, lng: 116.397, zoom: 4, keywords: ['CN-001'] },
+    { type: 'WAR', severity: 'critical', color: '#ef5350', title: 'Russia-Ukraine Conflict — Nickel Supply Disruption',
+      desc: 'RU-100 Norilsk Nickel exports blocked by new sanctions package. 6-week delivery halt expected.',
+      flow: 'P2P', route: 'RU-100 → USMF', impact: '$300K', reco: 'Activate NO-100 Norsk Hydro as alternate (aluminium substitute)',
+      lat: 55.756, lng: 37.617, zoom: 4, keywords: ['RU-100', 'Norilsk'] },
+    { type: 'WEATHER', severity: 'high', color: '#ffb74d', title: 'Typhoon Gaemi — APAC Shipping Lanes Blocked',
+      desc: 'Category 4 typhoon impacting Taiwan Strait & South China Sea. TW-100 TSMC and APAC-SG hub affected 7-10 days.',
+      flow: 'P2P / Transfer', route: 'TW-100 → USMF, AU → APAC Hub', impact: '$620K', reco: 'Reroute via JP-002 Osaka, delay non-critical AU transfers',
+      lat: 18.0, lng: 115.0, zoom: 4, keywords: ['TW-100', 'TSMC', 'APAC Hub', 'Australia'] },
+    { type: 'STRIKE', severity: 'high', color: '#ffb74d', title: 'Port Strike — Hamburg & Rotterdam (EMEA Hub)',
+      desc: 'Dockworkers union strike entering week 2. EMEA Hub Frankfurt inbound/outbound delayed. France DC Lyon also impacted.',
+      flow: 'Transfer / P2P', route: 'EMEA Hub ↔ all', impact: '$450K', reco: 'Divert to Antwerp or direct air freight via Nordics Hub',
+      lat: 51.5, lng: 7.0, zoom: 5, keywords: ['EMEA Hub', 'Frankfurt', 'France DC'] },
+    { type: 'ECONOMIC', severity: 'high', color: '#ffb74d', title: 'Brazil Real Devaluation — 18% FX Loss',
+      desc: 'BRL dropped 18% vs USD in 48h. LATAM Hub São Paulo costs surging. BR-100 Vale renegotiating terms.',
+      flow: 'Bank / P2P', route: 'Banco Itaú, BR-100 → USMF', impact: '$340K', reco: 'Hedge forward contracts via DBS Singapore, accelerate BRL payments',
+      lat: -23.550, lng: -46.633, zoom: 5, keywords: ['BR-100', 'Itaú', 'LATAM Hub', 'Vale'] },
+    { type: 'POLITICAL', severity: 'medium', color: '#90caf9', title: 'South Africa Power Grid Crisis — Load Shedding Stage 6',
+      desc: 'Eskom implementing 12h daily blackouts. Africa Hub JHB warehouse operations at 40% capacity.',
+      flow: 'Transfer', route: 'Africa Hub → EMEA Hub', impact: '$162K', reco: 'Pre-position critical stock in ME Hub Dubai as buffer',
+      lat: -26.205, lng: 28.045, zoom: 5, keywords: ['Africa Hub', 'ZA-100'] },
+    { type: 'TARIFF', severity: 'medium', color: '#90caf9', title: 'EU Carbon Border Adjustment (CBAM) — Steel Imports',
+      desc: 'CBAM Phase 2 adds €52/ton CO2 surcharge on steel imports. DE-001, SE-100, Emirates Steel affected.',
+      flow: 'P2P', route: 'DE-001/AE-100 → USMF', impact: '$285K', reco: 'Negotiate green steel certificates with SE-100 SKF Sweden',
+      lat: 50.0, lng: 10.0, zoom: 4, keywords: ['DE-001', 'SE-100', 'Emirates Steel', 'AE-100'] },
+    { type: 'PRICE', severity: 'medium', color: '#90caf9', title: 'Lithium Spot Price Spike — +38% WoW',
+      desc: 'Global lithium carbonate price surge. CL-100 SQM Chile invoking force majeure clause on Q3 contracts.',
+      flow: 'P2P', route: 'CL-100 → USMF', impact: '$245K', reco: 'Activate AU-100 Fortescue alternative, explore recycled lithium',
+      lat: -33.449, lng: -70.669, zoom: 5, keywords: ['CL-100', 'SQM'] },
+    { type: 'WAR', severity: 'medium', color: '#90caf9', title: 'Red Sea / Houthi Attacks — Suez Canal Avoidance',
+      desc: 'Shipping rerouting via Cape of Good Hope. +14 days transit for ME/APAC bound cargo from EMEA.',
+      flow: 'Transfer / O2C', route: 'EMEA → ME Hub, EMEA → LATAM', impact: '$380K', reco: 'Use air freight for critical orders, buffer stock in ME-AE',
+      lat: 14.5, lng: 42.5, zoom: 4, keywords: ['ME Hub', 'Dubai', 'EMEA Hub', 'LATAM Hub'] },
+    { type: 'STRIKE', severity: 'low', color: '#66bb6a', title: 'Argentina Customs Slowdown — Union Action',
+      desc: 'AR-100 Tenaris shipments cleared with 5-day delay. Minor impact on steel pipe deliveries.',
+      flow: 'P2P', route: 'AR-100 → USMF', impact: '$78K', reco: 'Advance next PO by 2 weeks, monitor LATAM Hub inventory',
+      lat: -34.604, lng: -58.382, zoom: 5, keywords: ['AR-100', 'Tenaris'] },
+    { type: 'WEATHER', severity: 'low', color: '#66bb6a', title: 'Australian Bushfire Season — Perth Logistics',
+      desc: 'Minor road closures near AU-100 Fortescue Perth operations. Port access unaffected.',
+      flow: 'Transfer', route: 'AU Perth → APAC Hub', impact: '$45K', reco: 'No immediate action — monitor weekly',
+      lat: -31.951, lng: 115.861, zoom: 5, keywords: ['AU Perth', 'AU-100', 'Fortescue'] },
+    { type: 'ECONOMIC', severity: 'low', color: '#66bb6a', title: 'Japan Yen Weakness — Favorable Procurement',
+      desc: 'JPY at 162/USD. JP-001 and JP-002 invoices 12% cheaper. Opportunity to accelerate Q3 orders.',
+      flow: 'P2P / Bank', route: 'JP-001/JP-002 → USMF', impact: '+$106K savings', reco: 'Increase JP PO volumes 20%, lock FX via MUFG Tokyo',
+      lat: 35.444, lng: 139.638, zoom: 5, keywords: ['JP-001', 'JP-002', 'MUFG Tokyo'] },
+];
+
+function buildDisruptions() {
+    const list = document.getElementById('disruptionList');
+    list.innerHTML = disruptions.map((d, i) => {
+        const sevLabel = d.severity === 'critical' ? 'CRITICAL' : d.severity === 'high' ? 'HIGH' : d.severity === 'medium' ? 'MEDIUM' : 'LOW';
+        const sevBg = d.severity === 'critical' ? '#ef535022' : d.severity === 'high' ? '#ffb74d22' : d.severity === 'medium' ? '#90caf922' : '#66bb6a22';
+        return `
+            <div class="disruption-card" style="--severity-clr:${d.color};cursor:pointer" onclick="flyToDisruption(${i})">
+                <div class="d-header">
+                    <span class="d-title">${d.title}</span>
+                    <span class="d-badge" style="background:${sevBg};color:${d.color}">${sevLabel}</span>
+                </div>
+                <div class="d-desc">${d.desc}</div>
+                <div class="d-meta">
+                    <span class="d-tag">${d.type}</span>
+                    <span class="d-tag flow">&#128260; ${d.flow}: ${d.route}</span>
+                    <span class="d-tag impact">&#128176; ${d.impact}</span>
+                </div>
+                <div class="d-meta" style="margin-top:4px">
+                    <span class="d-tag reco">&#9989; ${d.reco}</span>
+                </div>
+            </div>`;
+    }).join('');
+}
+
+function flyToDisruption(idx) {
+    const d = disruptions[idx];
+    map.flyTo([d.lat, d.lng], d.zoom, { duration: 1.2 });
+
+    // Highlight affected flows, dim others
+    flowLines.forEach(l => {
+        const label = l._label || '';
+        const isAffected = d.keywords.some(kw => label.toLowerCase().includes(kw.toLowerCase()));
+        if (isAffected) {
+            l.setStyle({ color: '#ef5350', weight: 4, opacity: 0.95, dashArray: '' });
+            l.bringToFront();
+        } else {
+            l.setStyle({ color: l._originalColor, weight: l._originalWeight, opacity: 0.15 });
+        }
+    });
+
+    // Auto-reset after 5 seconds
+    clearTimeout(window._disruptionResetTimer);
+    window._disruptionResetTimer = setTimeout(resetFlowStyles, 5000);
+}
+
+function resetFlowStyles() {
+    flowLines.forEach(l => {
+        l.setStyle({
+            color: l._originalColor,
+            weight: l._originalWeight,
+            opacity: l._originalOpacity
+        });
+    });
+    applyFilters(); // re-apply any active filters
+}
+buildDisruptions();
+
+// ═══════════════════════════════════════════════════════
+// CHARTS
+// ═══════════════════════════════════════════════════════
+
+// Vendor Payment Chart
+const vCtx = document.getElementById('vendorChart');
+if (vCtx) {
+    new Chart(vCtx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Germany', 'Japan', 'China', 'Canada', 'Russia', 'Nordics', 'Middle East', 'Africa', 'LATAM', 'Asia-Pacific', 'Others'],
+            datasets: [{
+                data: [2055, 888, 880, 875, 375, 447, 285, 388, 671, 512, 914],
+                backgroundColor: ['#4fc3f7', '#81d4fa', '#90caf9', '#b3e5fc', '#e57373', '#4db6ac', '#ffb74d', '#66bb6a', '#ffa726', '#ab47bc', '#e3f2fd'],
+                borderWidth: 0
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: {
+                legend: { position: 'bottom', labels: { color: '#8b949e', font: { size: 9 } } }
+            }
+        }
+    });
+}
+
+// Supply Chain Chart
+const sCtx = document.getElementById('supplyChart');
+if (sCtx) {
+    new Chart(sCtx, {
+        type: 'bar',
+        data: {
+            labels: ['P2P Inbound', 'O2C Outbound', 'Site Transfers', 'Intercompany', 'Bank/Treasury'],
+            datasets: [{
+                label: 'Active Routes',
+                data: [28, 29, 14, 5, 10],
+                backgroundColor: ['#4fc3f7', '#ffffff', '#ffb74d', '#90caf9', '#b3e5fc'],
+                borderRadius: 4
+            }]
+        },
+        options: {
+            responsive: true,
+            indexAxis: 'y',
+            plugins: { legend: { display: false } },
+            scales: {
+                x: { grid: { color: '#21262d' }, ticks: { color: '#8b949e' } },
+                y: { grid: { display: false }, ticks: { color: '#c9d1d9', font: { size: 10 } } }
+            }
+        }
+    });
+}
+
+// ═══════════════════════════════════════════════════════
+// LIVE TICKER
+// ═══════════════════════════════════════════════════════
+
+const tickerEvents = [
+    { type: 'PAYMENT', color: '#2ecc71', text: 'VendPay 25153 posted — $2.95M to 10 vendors (Jun 2026)', time: '13:17' },
+    { type: 'PAYMENT', color: '#2ecc71', text: 'VendPay 25154 posted — $2.42M to 10 vendors (May 2026)', time: '13:22' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001010 ZA-001 Sasol Mining — $102,600 (50x Item 1000 + 200x D0007)', time: '14:05' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001011 NG-001 Dangote — $166,500 (75x Item 1000 + 500x L0101)', time: '14:08' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001013 EG-001 Orascom — $270,000 (100x Item 1000 + 80x L0006)', time: '14:12' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001018 AU-001 BHP Mining — $184,300 (90x Item 1000 + 350x D0007)', time: '14:20' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001019 AU-002 Rio Tinto — $180,000 (150x L0006 + 1000x P0002)', time: '14:22' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-375 ZA-100 Anglo American — $162,500 (100x Item 1000 + 500x P0001)', time: '14:30' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-379 BR-100 Vale S.A. — $225,000 (3000x P0001 + 200x L0006)', time: '14:35' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-382 CL-100 SQM Lithium — $245,000 (300x L0006 + 800x P0001)', time: '14:38' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-383 AU-100 Fortescue — $217,500 (120x Item 1000 + 2500x L0100)', time: '14:40' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-384 AU-101 Pilbara — $31,600 (700x D0007 + 900x P0002)', time: '14:42' },
+    { type: 'COLLECTION', color: '#3498db', text: 'CustPay 25151 collected — $1.4M from 20 customers', time: '11:45' },
+    { type: 'COLLECTION', color: '#3498db', text: 'CustPay 25152 collected — $1.4M late recoveries (May)', time: '11:52' },
+    { type: 'BANK', color: '#d8b4fe', text: 'USMF OPER balance updated — Adv Reconciliation enabled', time: '13:30' },
+    { type: 'IC', color: '#e67e22', text: 'Intercompany: USMF → DEMF transfer initiated (EUR account)', time: '14:02' },
+    { type: 'EXPANSION', color: '#66bb6a', text: 'Africa expansion: 4 vendors + 4 customers onboarded (ZAF, NGA, KEN, EGY)', time: '14:50' },
+    { type: 'EXPANSION', color: '#ffa726', text: 'LATAM expansion: 4 vendors + 4 customers onboarded (BRA, ARG, COL, CHL, PER)', time: '14:52' },
+    { type: 'EXPANSION', color: '#ab47bc', text: 'Australia expansion: 2 vendors + 2 customers onboarded (AUS)', time: '14:54' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001020 IT-001 Eni SpA — $152K (80x Item 1000)', time: '15:05' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001022 FR-001 Schneider Electric — $228K (120x Item 1000)', time: '15:08' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001026 DE-002 Siemens Energy — $285K (150x Item 1000)', time: '15:12' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001031 AE-001 ADNOC Group — $180K (180x L0006)', time: '15:15' },
+    { type: 'SO', color: '#ffffff', text: 'SO-001032 SA-001 Saudi Aramco — $380K (200x Item 1000)', time: '15:18' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-385 RU-100 Norilsk Nickel — $300K (200x Item 1000)', time: '15:25' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-388 NO-100 Norsk Hydro — $300K (400x L0006)', time: '15:28' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-394 TW-100 TSMC — $450K (300x Item 1000)', time: '15:32' },
+    { type: 'PO', color: '#4fc3f7', text: 'PO-391 AE-100 Emirates Steel — $225K (150x Item 1000)', time: '15:35' },
+    { type: 'EXPANSION', color: '#e57373', text: 'Russia: 2 vendors onboarded (Norilsk Nickel, Severstal)', time: '15:50' },
+    { type: 'EXPANSION', color: '#4db6ac', text: 'Nordics: 3 vendors + 2 customers (SWE, NOR, FIN, DNK)', time: '15:52' },
+    { type: 'EXPANSION', color: '#ffb74d', text: 'Middle East: 2 vendors + 3 customers (UAE, SAU, QAT)', time: '15:54' },
+    { type: 'EXPANSION', color: '#90caf9', text: 'Europe: 8 new customers (IT, FR, DE, PL, CZ, RO)', time: '15:56' },
+    { type: 'SETUP', color: '#8b949e', text: 'Cash & Bank Mgmt parameters enhanced — reconciliation validation ON', time: '13:40' },
+    { type: 'SITE', color: '#ffb74d', text: '8 international sites deployed: EU-DE, EU-FR, APAC-SG, APAC-AU, ME-AE, LATAM-BR, AFR-ZA, NORD-SE', time: '16:00' },
+    { type: 'WH', color: '#b3e5fc', text: '11 warehouses created globally (Frankfurt, Lyon, Singapore, Sydney, Dubai, SP, JHB, Stockholm)', time: '16:05' },
+    { type: 'FLOC', color: '#ffb74d', text: '16 functional locations (6 Plants + 10 Areas) — Asset Maintenance deployed worldwide', time: '16:10' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Transfer route HQ → EMEA Hub Frankfurt activated (EU-DE-01 warehouse)', time: '16:15' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Transfer route HQ → APAC Hub Singapore activated (SG-01/SG-02)', time: '16:18' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Transfer route HQ → ME Hub Dubai activated (AE-01/AE-02 Jebel Ali)', time: '16:20' },
+    { type: 'BANK', color: '#d8b4fe', text: 'Treasury: USMF → Banco Itaú São Paulo (BRL $1.2M FX transfer)', time: '16:25' },
+    { type: 'BANK', color: '#d8b4fe', text: 'Treasury: Deutsche Bank → BNP Paribas EUR IC settlement €850K', time: '16:28' },
+    { type: 'BANK', color: '#d8b4fe', text: 'Treasury: DBS Singapore → MUFG Tokyo JPY ¥45M remittance', time: '16:32' },
+    { type: 'BANK', color: '#d8b4fe', text: 'Treasury: DBS Singapore → ANZ Sydney AUD $320K funding', time: '16:35' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Cross-region: Africa Hub JHB → EMEA Hub Frankfurt (raw materials)', time: '16:40' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Cross-region: Australia Ops → APAC Hub Singapore (rare earth)', time: '16:42' },
+    { type: 'TRANSFER', color: '#ffb74d', text: 'Cross-region: EMEA Hub → LATAM Hub São Paulo (components)', time: '16:45' },
+];
+
+function buildTicker() {
+    const container = document.getElementById('tickerContent');
+    const doubled = [...tickerEvents, ...tickerEvents];
+    container.innerHTML = doubled.map(e => `
+        <div class="ticker-item">
+            <span class="ticker-type" style="background:${e.color}22;color:${e.color}">${e.type}</span>
+            ${e.text}
+            <span class="ticker-time">${e.time}</span>
+        </div>
+    `).join('');
+}
+buildTicker();
+</script>
+</body>
+</html>
